@@ -1,0 +1,50 @@
+name: Build Pizzaria Oliveira for Xbox
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Restore NuGet packages
+        shell: pwsh
+        run: nuget restore PizzariaOliveira.sln
+
+      - name: Create temporary signing certificate
+        shell: pwsh
+        run: |
+          $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=PizzariaOliveira" -KeyUsage DigitalSignature -FriendlyName "Pizzaria Oliveira Xbox Dev" -CertStoreLocation "Cert:\CurrentUser\My" -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3")
+          $password = ConvertTo-SecureString -String "TempBuildOnly!2026" -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath "$env:GITHUB_WORKSPACE\signing.pfx" -Password $password | Out-Null
+          Export-Certificate -Cert $cert -FilePath "$env:GITHUB_WORKSPACE\PizzariaOliveira.cer" | Out-Null
+          "CERT_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build x64 AppX
+        shell: pwsh
+        run: |
+          $password = "TempBuildOnly!2026"
+          msbuild PizzariaOliveira.sln /m /p:Configuration=Release /p:Platform=x64 /p:AppxBundle=Never /p:GenerateAppxPackageOnBuild=true /p:AppxPackageSigningEnabled=true /p:PackageCertificateKeyFile="$env:GITHUB_WORKSPACE\signing.pfx" /p:PackageCertificatePassword="$password" /p:PackageCertificateThumbprint="$env:CERT_THUMBPRINT" /p:UapAppxPackageBuildMode=SideloadOnly
+
+      - name: Collect package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Get-ChildItem -Path . -Recurse -Include *.appx,*.msix,*.appxupload -File | Where-Object { $_.FullName -notmatch '\\out\\' } | Copy-Item -Destination out -Force
+          Copy-Item "$env:GITHUB_WORKSPACE\PizzariaOliveira.cer" out\PizzariaOliveira.cer
+          Get-ChildItem out
+
+      - name: Upload Xbox package
+        uses: actions/upload-artifact@v4
+        with:
+          name: PizzariaOliveira-Xbox-x64
+          path: out/*
+          if-no-files-found: error
