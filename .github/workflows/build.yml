@@ -1,0 +1,32 @@
+name: Compilar Pizzaria Oliveira
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Baixar arquivos
+        uses: actions/checkout@v4
+
+      - name: Extrair projeto
+        shell: pwsh
+        run: |
+          Expand-Archive -Path PizzariaOliveira_XboxUWP_source.zip -DestinationPath projeto
+
+      - name: Compilar aplicativo
+        shell: pwsh
+        run: |
+          nuget restore projeto/PizzariaOliveira.sln
+          msbuild projeto/PizzariaOliveira.sln /p:Configuration=Release /p:Platform=x64 /p:AppxBundle=Never /p:GenerateAppxPackageOnBuild=true
+
+      - name: Guardar resultado
+        uses: actions/upload-artifact@v4
+        with:
+          name: PizzariaOliveira-Xbox
+          path: projeto/**/AppPackages/**/*.appx
+          if-no-files-found: error
